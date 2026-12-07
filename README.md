@@ -310,8 +310,9 @@ With thinking on, the reasoning arrives in `reasoning_content` and the answer in
 
 - **Patched vLLM.** The NVFP4 expert format needs the `fp8.py` patch; it is not in upstream vLLM. `prepare.sh` only accepts the pinned image. On another image, read the three small diffs and apply them by hand.
 - **Quality.** Checked at the weight level (above), with the smoke tests and 5 short reasoning questions. No benchmark comparison against the official FP8 release yet.
-- **Long context.** Results are in the Long context section. Lengths beyond the ones listed there are untested.
-- **Speed.** Measured with up to 8 concurrent streams (`SEQS=8`). MTP acceptance was measured on the BF16 KV run. Video input was not tested.
+- **Prefill speed.** About 450 to 475 tok/s today, so long prompts are slow to start and one long prompt holds up new requests. Prefix caching barely hits on this hybrid model in our setup, so a chat re-reads its whole history each turn. Details and status in the Long context section.
+- **Long context.** The 1M setting is configured and accepted; only the lengths listed in the Long context section were tested end to end.
+- **Speed.** Measured with up to 8 concurrent streams (`SEQS=8`). MTP acceptance is in the sweep tables (about 2.0 to 2.9). Video input was not tested.
 - **Expert parallel** (`EP=1`) is a fallback we did not need; it was not tested on the full model.
 - **Boot.** First boot is about 16 minutes. The compile cache in `/var/tmp/ling32flash-vllm-cache` makes later boots faster. The containers do not restart on their own after a reboot.
 - **Unified memory.** On a DGX Spark the GPU and the OS share the same memory. Do not run other large jobs on these nodes while the server is up. An out-of-memory on GB10 can hang a node until a power cycle.
