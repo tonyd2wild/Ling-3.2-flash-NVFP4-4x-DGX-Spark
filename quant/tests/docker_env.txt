@@ -1,0 +1,1 @@
+-e VLLM_DEEP_GEMM_WARMUP=skip -e VLLM_MOE_USE_DEEP_GEMM=0 -e VLLM_DISABLED_KERNELS=DeepGemmFp8BlockScaledMMKernel,CutlassFp8BlockScaledMMKernel,FlashInferFp8DeepGEMMDynamicBlockScaledKernel

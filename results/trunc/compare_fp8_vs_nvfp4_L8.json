@@ -1,0 +1,21 @@
+{
+ "positions": 126,
+ "top1_agreement": 0.9206,
+ "mean_abs_dlogprob_true_token": 0.0444,
+ "greedy_tokens_before_divergence": [
+  5,
+  6,
+  7,
+  0,
+  8,
+  2,
+  0,
+  4
+ ],
+ "greedy_identical_prompts": 0,
+ "n_prompts": 8,
+ "decode_tok_s": [
+  25.69,
+  31.35
+ ]
+}

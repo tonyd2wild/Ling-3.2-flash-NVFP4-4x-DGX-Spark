@@ -1,0 +1,4 @@
+patches/stock/
+patches/patched/
+__pycache__/
+*.pyc
