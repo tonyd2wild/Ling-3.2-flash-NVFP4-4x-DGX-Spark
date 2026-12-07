@@ -2,7 +2,7 @@
 
 A tested recipe for serving [inclusionAI/Ling-3.2-flash](https://huggingface.co/inclusionAI/Ling-3.2-flash) (560B total parameters, 25B active) across four DGX Spark (GB10) machines at tensor parallel 4, using our NVFP4 build [Tech2wild/Ling-3.2-flash-NVFP4](https://huggingface.co/Tech2wild/Ling-3.2-flash-NVFP4), a vLLM nightly image, the model's built-in MTP layer for speculative decoding, reasoning, tool calling and image input.
 
-**About 30 tok/s for a single stream with 1M context and FP8 KV cache (33.5 tok/s with BF16 KV at 262K), and 98 tok/s total with 8 streams.**
+**About 32 tok/s for a single stream (8-prompt mean, 26.7 to 41.8) with 1M context and FP8 KV cache, 33.5 tok/s with BF16 KV at 262K, and up to 98 tok/s total with 8 streams. Prefill is slow for now (about 470 tok/s), see Long context.**
 
 Unofficial community recipe, not affiliated with inclusionAI or NVIDIA. This repo holds no weights.
 
@@ -12,7 +12,7 @@ Four DGX Spark, tensor parallel 4, vLLM nightly `eff4de9` with the patches in `p
 
 | Setup | Single stream | 4 streams (total) | 8 streams (total) | KV pool | Context per request |
 |---|---|---|---|---|---|
-| **MTP 3, FP8 KV, 1M context** (`launch-tp4-1m-fp8kv.sh`, what we serve) | **about 29.7 tok/s** (mean of two runs) | not measured | **97.7 tok/s** | **1,775,386 tokens** (1.69 full 1M requests at once) | 1,048,576 |
+| **MTP 3, FP8 KV, 1M context** (`launch-tp4-1m-fp8kv.sh`, what we serve) | **32.3 tok/s** (8-prompt sweep mean; 29.7 on the 4-prompt bench) | 64.4 tok/s (sweep) | **97.7 tok/s** (4-prompt bench; 82.3 in the 8-prompt sweep) | **1,775,386 tokens** (1.69 full 1M requests at once) | 1,048,576 |
 | MTP 3, BF16 KV (`launch-tp4.sh`) | **33.5 tok/s** (24.3 to 39.7 by prompt) | 65.1 tok/s | 88.0 tok/s | 774,996 tokens (2.96 full 262K requests) | 262,144 |
 | MTP off, BF16 KV (`MTP=0 ./launch-tp4.sh`) | 20.0 tok/s | not measured | 81.2 tok/s | 1,162,140 tokens | 262,144 |
 
@@ -24,37 +24,39 @@ Four DGX Spark, tensor parallel 4, vLLM nightly `eff4de9` with the patches in `p
 
 How it was measured: `bench/bench.py`. Four prompts (story, code, explanation, list), up to 512 output tokens, thinking off, temperature 0.7, top_p 0.95, streaming. Single-stream decode speed is (output tokens - 1) / (time after the first token). For N streams, N requests run at once and the total is all output tokens divided by wall time.
 
-The 1M / FP8 KV setup is about 11% slower for one stream than BF16 KV at 262K. We have not split how much of that comes from the FP8 KV decode kernel (it runs with one pipeline stage on GB10, see below) and how much from the YaRN setting.
+On the same 4 prompts, the 1M / FP8 KV setup ran about 11% slower for one stream than BF16 KV at 262K (29.7 vs 33.5 tok/s); over the wider 8-prompt sweep it averages 32.3 tok/s. We have not split how much of the gap comes from the FP8 KV decode kernel (it runs with one pipeline stage on GB10, see below) and how much from the YaRN setting.
 
 ## Full speed sweep
 
 <!-- SWEEP RESULTS -->
-Setup: MTP 3, FP8 KV, 1M context (`launch-tp4-1m-fp8kv.sh`). `bench/sweep.py`: thinking off, temperature 0.7, top_p 0.95, up to 512 output tokens, two runs per row, MTP acceptance read from vLLM's `/metrics`.
+Setup: MTP 3, FP8 KV, 1M context (`launch-tp4-1m-fp8kv.sh`). `bench/sweep.py`: thinking off, temperature 0.7, top_p 0.95, up to 512 output tokens, two runs per row, MTP acceptance read from vLLM's `/metrics`. Measured 2026-12-07 with light live traffic on the server.
 
 **Single stream, 8 prompt types**
 
 | prompt | 1-stream tok/s | first token | tokens | MTP accept len |
 |---|---|---|---|---|
-| story | TBD | TBD | TBD | TBD |
-| code | TBD | TBD | TBD | TBD |
-| explain | TBD | TBD | TBD | TBD |
-| list | TBD | TBD | TBD | TBD |
-| math | TBD | TBD | TBD | TBD |
-| json | TBD | TBD | TBD | TBD |
-| summary | TBD | TBD | TBD | TBD |
-| translate | TBD | TBD | TBD | TBD |
+| story | 26.7 | 0.31 s | 510 | 2.04 |
+| code | 41.8 | 0.25 s | 512 | 2.83 |
+| explain | 27.7 | 0.35 s | 309 | 2.41 |
+| list | 30.4 | 0.29 s | 512 | 2.13 |
+| math | 34.2 | 0.39 s | 476 | 2.8 |
+| json | 35.8 | 0.38 s | 512 | 2.73 |
+| summary | 29.0 | 0.33 s | 496 | 2.46 |
+| translate | 32.7 | 0.36 s | 182 | 2.86 |
 
-Single-stream mean: TBD tok/s
+**Single-stream mean: 32.3 tok/s** (26.7 to 41.8 by prompt; code and structured output are fastest because MTP accepts more draft tokens there).
 
-**Concurrent streams**
+**Concurrent streams** (prompts rotate through the 8 types; some answers are short and finish early, which lowers the total)
 
 | streams | total tok/s | per stream tok/s | first token | MTP accept len |
 |---|---|---|---|---|
-| 1 | TBD | TBD | TBD | TBD |
-| 2 | TBD | TBD | TBD | TBD |
-| 4 | TBD | TBD | TBD | TBD |
-| 6 | TBD | TBD | TBD | TBD |
-| 8 | TBD | TBD | TBD | TBD |
+| 1 | 35.7 | 36.4 | 0.3 s | 2.45 |
+| 2 | 43.1 | 25.3 | 0.36 s | 2.59 |
+| 4 | 64.4 | 20.1 | 0.51 s | 2.41 |
+| 6 | 71.1 | 14.1 | 0.68 s | 2.5 |
+| 8 | 82.3 | 13.1 | 0.81 s | 2.45 |
+
+The 4-prompt `bench/bench.py` run gave 97.7 tok/s total with 8 streams; this 8-prompt sweep gives 82.3, because the translate and explanation answers end early and leave streams idle.
 <!-- /SWEEP RESULTS -->
 
 ## Long context
@@ -64,7 +66,10 @@ Setup: MTP 3, FP8 KV, 1M context. `bench/longctx.py TARGET_TOKENS DEPTH`: a need
 
 | target length | prompt tokens | needle depth | result | time to first token | prefill tok/s |
 |---|---|---|---|---|---|
-| TBD | TBD | TBD | TBD | TBD | TBD |
+| 32K | 31,772 | 50% | PASS (`ORANGE-7419`) | 66.9 s | about 475 |
+| 300K | 310,894 | 50% | stopped by us after about 8 minutes, still prefilling | n/a | a few hundred |
+
+**Prefill is the weak spot of this setup today: about 450 to 475 tok/s.** Decode is fine, but a 32K prompt takes about a minute before the first token, and while one long prompt is prefilling, new requests wait behind it. The server accepts 1M-token requests and the KV pool holds 1.78M tokens, but at this prefill speed a full 1M prompt would take far too long to be practical. We are working on it (dense FP8 layers on the Marlin W8A16 fallback, prefix caching for the hybrid KDA layers, and scheduler settings for long prefills) and will update this section.
 <!-- /LONG CONTEXT -->
 
 ## 1. The model
